@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "securerag"
+version = "0.1.0"
+description = "A multi-tenant enterprise RAG system built security-first: permission-aware retrieval, encryption with crypto-shredding, poisoning and side-channel defenses, verified citations."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "scikit-learn>=1.4",
+  "scipy>=1.11",
+  "cryptography>=49",
+  "pyyaml>=6.0",
+  "pdfplumber>=0.11",
+  "typer>=0.12",
+  "rich>=13.7",
+]
+
+[project.optional-dependencies]
+llm = ["anthropic>=0.40"]
+server = ["fastapi>=0.110", "uvicorn>=0.29"]
+dev = ["pytest>=8.2", "ruff>=0.6", "mypy>=1.11", "types-PyYAML", "reportlab>=4.0",
+       "fastapi>=0.110", "httpx>=0.27"]
+
+[project.scripts]
+securerag = "securerag.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/securerag"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["typer.Option", "typer.Argument", "pathlib.Path"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
