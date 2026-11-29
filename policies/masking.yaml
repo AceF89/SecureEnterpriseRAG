@@ -1,0 +1,8 @@
+# Field-level masking: which roles may see each field in answers.
+# Readers who can open a document but lack the role see a typed placeholder instead.
+fields:
+  ssn: [hr]
+  email: [hr]
+  phone: [hr]
+  salary: [hr, exec]
+  money_settlement: [exec, legal]
