@@ -1,0 +1,77 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - name: Install
+        run: uv venv --python 3.12 && uv pip install -e ".[dev]"
+      - name: Lint
+        run: .venv/bin/ruff check src tests
+      - name: Type-check
+        run: .venv/bin/mypy src
+      - name: Test
+        run: .venv/bin/pytest -q
+
+  attack-suite:
+    # Security requirements as a merge gate: any leak, stale answer, undetected tampering
+    # or successful poisoning fails the build.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - name: Install
+        run: uv venv --python 3.12 && uv pip install -e ".[dev]"
+      - name: Attack suite
+        run: .venv/bin/securerag attack --out ci-results --gate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: attack-report
+          path: ci-results/
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v3
+      - name: Install
+        run: uv venv --python 3.12 && uv pip install -e . pip-audit cyclonedx-bom
+      - name: Dependency vulnerabilities (pip-audit)
+        run: .venv/bin/pip-audit --skip-editable --progress-spinner off
+      - name: Software bill of materials (CycloneDX)
+        run: .venv/bin/cyclonedx-py environment .venv --output-format JSON --output-file sbom.json
+      - name: Secret scan (gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 \
+            detect --source /repo --redact --no-banner
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.json
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and smoke-test the image
+        run: |
+          docker build -t securerag .
+          docker run -d --name api -p 8000:8000 -e SECURERAG_MASTER_KEY=$(openssl rand -base64 32) securerag
+          for i in $(seq 1 60); do curl -sf localhost:8000/healthz && break; sleep 1; done
+          TOKEN=$(curl -sf -X POST localhost:8000/v1/token -H 'content-type: application/json' \
+            -d '{"user_id": "harbor-logistics:eng-bob"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+          curl -sf -X POST localhost:8000/v1/query -H "Authorization: Bearer $TOKEN" \
+            -H 'content-type: application/json' \
+            -d '{"question": "What is the annual base salary for anyone in HR records?"}' | tee out.json
+          grep -q "couldn" out.json
